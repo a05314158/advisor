@@ -1,7 +1,7 @@
 # Копикэш — только фронт (handoff для бэка)
 
 Фронт живёт в **HTML/JS/CSS**, контракт — в [contract.md](https://github.com/a05314158/advisor/blob/89729e00c3041abeb2977dd589a3a2b36b8fddb0/docs/contract.md).  
-Python-бэк в этой ветке **не развиваем**: команда бэка подключает эндпоинты по контракту.
+Ветка **`frontend/kopicash`** — без Python: только статика. Бэк подключается по [integration-static.md](integration-static.md) и контракту.
 
 ## Файлы фронта
 
