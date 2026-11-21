@@ -1,4 +1,4 @@
-const CACHE = 'advisor-pwa-3';
+const CACHE = 'advisor-pwa-4';
 
 const SHELL = ['/', '/manifest.webmanifest', '/static/pwa-icon-192.jpg'];
 
@@ -12,7 +12,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))
+      Promise.all(keys.filter((key) => key.startsWith('advisor-pwa-') && key !== CACHE).map((key) => caches.delete(key)))
     )
   );
   self.clients.claim();
@@ -36,17 +36,15 @@ self.addEventListener('fetch', (event) => {
 
   if (isAsset) {
     event.respondWith(
-      caches.match(event.request).then(
-        (cached) =>
-          cached ||
-          fetch(event.request).then((response) => {
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.put(event.request, copy));
-            }
-            return response;
-          })
-      )
+      fetch(event.request, {cache: 'no-cache'}).then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(event.request).then(
+        (cached) => cached || Response.error()
+      ))
     );
     return;
   }

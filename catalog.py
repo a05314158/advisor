@@ -158,6 +158,15 @@ def setup(db):
           purchase_id INTEGER PRIMARY KEY,
           amount INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS wallet_actual_cashback (
+          session TEXT NOT NULL, purchase_id INTEGER NOT NULL, amount_kopecks INTEGER NOT NULL,
+          PRIMARY KEY(session, purchase_id)
+        );
+        CREATE TABLE IF NOT EXISTS wallet_cashback_reconciliations (
+          session TEXT NOT NULL, card_id TEXT NOT NULL, month TEXT NOT NULL,
+          bank_remaining_kopecks INTEGER NOT NULL, reconciled_at TEXT NOT NULL, included_ids TEXT NOT NULL,
+          PRIMARY KEY(session, card_id, month)
+        );
     ''')
     db.execute(f'''
         CREATE TABLE IF NOT EXISTS {wallet_purchase_table(db)} (
@@ -169,6 +178,8 @@ def setup(db):
           usual_kopecks INTEGER, catalog_version TEXT NOT NULL
         );
     ''')
+
+
     columns = {row[1] for row in db.execute('PRAGMA table_info(users)')}
     if 'password_hash' not in columns:
         # Old sessions and their wallet rows must survive an upgrade. An empty
@@ -233,6 +244,9 @@ def initialize(path):
     with connect(path) as db:
         setup(db)
         db.execute('BEGIN IMMEDIATE')
+        db.execute(f'''INSERT OR IGNORE INTO wallet_actual_cashback
+            SELECT p.session, c.purchase_id, c.amount
+            FROM purchase_cashback c JOIN {wallet_purchase_table(db)} p ON p.id = c.purchase_id''')
         if not db.execute('SELECT 1 FROM rules LIMIT 1').fetchone():
             apply_rules(db, SEED)
 

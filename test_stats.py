@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from advisor import month_totals
-from catalog import initialize
+from catalog import connect, initialize
 from test_cashback import API
 
 
@@ -67,6 +67,32 @@ class StatsMonthQuery(unittest.TestCase):
                 other = stranger.get('/api/me/stats?month=2026-11').json()
                 self.assertEqual(other['count'], 0)
 
+    def test_release_preserves_legacy_marks_and_does_not_restore_deleted_marks(self):
+        from advisor import create_app
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'wallet.sqlite3'
+            initialize(path)
+            with API(create_app(path)) as client:
+                self.assertEqual(client.post('/api/auth/register', json={
+                    'login': 'legacy_actual', 'password': 'test-password',
+                }).status_code, 201)
+                card = client.post('/api/me/manual-cards', json={
+                    'name': 'Карта', 'rules': [dict(categoryId='cafe', rateBps=500)],
+                }).json()['cardId']
+                purchase = client.post('/api/me/purchases', json={
+                    'categoryId': 'cafe', 'chosenCardId': card, 'amountKopecks': 10000,
+                }).json()['id']
+                with connect(path) as db:
+                    db.execute('INSERT INTO purchase_cashback VALUES (?, ?)', (purchase, 4800))
+                initialize(path)
+                self.assertEqual(client.get('/api/me/stats').json()['actualCashbackKopecks'], 4800)
+                self.assertEqual(client.put(f'/api/me/purchases/{purchase}/cashback',
+                                            json={'amountKopecks': None}).status_code, 204)
+                initialize(path)
+                self.assertIsNone(client.get('/api/me/stats').json()['actualCashbackKopecks'])
+
+
     def test_actual_cashback_on_stats_and_purchase_endpoint(self):
         with tempfile.TemporaryDirectory() as folder, patch('advisor.datetime') as clock:
             clock.now.return_value = datetime(2026, 11, 20, tzinfo=UTC)
@@ -109,3 +135,65 @@ class StatsMonthQuery(unittest.TestCase):
                 self.assertEqual((report['actualCashbackKopecks'], report['actualCashbackCount']), (0, 1))
                 by_id = {row['id']: row['actualCashbackKopecks'] for row in report['purchases']}
                 self.assertEqual(by_id, {one: 0, two: None})
+
+    def test_actual_summary_uses_only_confirmed_purchases_and_keeps_forecasts(self):
+        from advisor import create_app
+
+        with tempfile.TemporaryDirectory() as folder, patch('advisor.datetime') as clock:
+            clock.now.return_value = datetime(2026, 11, 21, tzinfo=UTC)
+            path = Path(folder) / 'wallet.sqlite3'
+            initialize(path)
+            app = create_app(path)
+            with API(app) as client, API(app) as other:
+                for login, actor in [('summary_owner', client), ('summary_other', other)]:
+                    self.assertEqual(actor.post('/api/auth/register', json={
+                        'login': login, 'password': 'test-password',
+                    }).status_code, 201)
+
+                def card(name, rate, actor=client):
+                    response = actor.post('/api/me/manual-cards', json={
+                        'name': name, 'rules': [dict(categoryId='cafe', rateBps=rate)],
+                    })
+                    self.assertEqual(response.status_code, 201, response.text)
+                    return response.json()['cardId']
+
+                def purchase(card_id, actor=client):
+                    response = actor.post('/api/me/purchases', json={
+                        'categoryId': 'cafe', 'amountKopecks': 100_000, 'chosenCardId': card_id,
+                    })
+                    self.assertEqual(response.status_code, 201, response.text)
+                    return response.json()['id']
+
+                def confirm(id_, amount, actor=client):
+                    response = actor.put(f'/api/me/purchases/{id_}/cashback', json={'amountKopecks': amount})
+                    self.assertEqual(response.status_code, 204, response.text)
+
+                first, second = card('Карта А', 500), card('Карта Б', 1000)
+                one, two, three = purchase(first), purchase(first), purchase(second)
+                confirm(purchase(card('Другая карта', 1000, other), other), 999_999, other)
+                clock.now.return_value = datetime(2026, 12, 1, tzinfo=UTC)
+                report = lambda: client.get('/api/me/stats?month=2026-11').json()
+                actual = lambda block: (block['actualCashbackKopecks'], block['actualCashbackCount'])
+
+                self.assertEqual(actual(report()), (None, 0))
+                confirm(one, 0)
+                self.assertEqual(actual(report()), (0, 1))
+                confirm(two, 4_800)
+                result = report()
+                self.assertEqual(actual(result), (4_800, 2))
+                self.assertEqual((result['count'], result['calculatedKopecks'], result['missedKopecks']),
+                                 (3, 20_000, 10_000))
+                cards = {row['cardId']: row for row in result['cards']}
+                self.assertEqual(actual(cards[first]), (4_800, 2))
+                self.assertEqual(actual(cards[second]), (None, 0))
+                self.assertEqual((cards[first]['cashbackKopecks'], cards[first]['missedKopecks']), (10_000, 10_000))
+                self.assertIsNone(next(row for row in result['purchases'] if row['id'] == three)['actualCashbackKopecks'])
+                self.assertEqual(actual(client.get('/api/me/stats').json()), (None, 0))
+
+                confirm(two, 5_500)
+                self.assertEqual(actual(report()), (5_500, 2))
+                confirm(two, None)
+                self.assertEqual(actual(report()), (0, 1))
+                confirm(one, None)
+                self.assertEqual(actual(report()), (None, 0))
+                self.assertEqual(report()['missedKopecks'], 10_000)

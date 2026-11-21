@@ -417,11 +417,16 @@ function dayTitle(iso){
   if(!iso) return 'Без даты';
   return new Intl.DateTimeFormat('ru-RU',{day:'numeric', month:'long', timeZone:'UTC'}).format(new Date(iso.slice(0,10)+'T12:00:00Z'));
 }
+let journalRequest = 0;
+
 async function renderHistory(){
+  const ticket = ++journalRequest;
   const host=$('historyBody'); host.className='journal is-loading'; host.textContent='Загружаем историю…';
   try{
     const query=historyMonth?`?month=${encodeURIComponent(historyMonth)}`:'';
-    const data=await api('/api/me/stats'+query); host.className='journal'; host.replaceChildren();
+    const data=await api('/api/me/stats'+query);
+    if (ticket !== journalRequest) return;
+    host.className='journal'; host.replaceChildren();
     if($('historyMonth') && data.month) $('historyMonth').value=data.month;
     historyMonth=data.month;
     const summary=document.createElement('section'); summary.className='journal-summary';
@@ -464,6 +469,7 @@ async function renderHistory(){
       host.append(list);
     });
   }catch(error){
+    if (ticket !== journalRequest) return;
     host.className='journal is-error'; host.replaceChildren();
     const message=document.createElement('p'); message.textContent=error.message||'Не удалось загрузить историю.';
     const retry=document.createElement('button'); retry.type='button'; retry.textContent='Повторить загрузку'; retry.onclick=()=>renderHistory();

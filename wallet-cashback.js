@@ -142,8 +142,8 @@
     save.classList.toggle('is-ready', ready);
     save.setAttribute('aria-disabled', ready?'false':'true');
   }
-  function canCompactReview(rules){
-    return mode==='active' && rules.length>0;
+  function canCompactReview(rules, kind){
+    return kind!=='manual' && mode==='active' && rules.length>0;
   }
   function compactRow(rule={}){
     const box=node('div',null,'review-row review-row-compact');
@@ -220,7 +220,7 @@
     const bank=bankName(target.bankId);
     const same=bank===cardLabel || cardLabel.startsWith(bank+' ');
     $('reviewContext').textContent=same?cardLabel:`${bank} · ${cardLabel}`;
-    const compactReview=canCompactReview(rules);
+    const compactReview=canCompactReview(rules, kind);
     if(!month && mode==='active') month=monthAt(0);
     else if(!month && mode==='offer') month=monthAt(1);
     $('reviewMonth').value=month || ''; $('reviewMonth').disabled=kind==='plan'; syncMonthText();

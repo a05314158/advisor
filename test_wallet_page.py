@@ -69,6 +69,9 @@ class WalletPage(unittest.TestCase):
         self.assertIn('id="themeDark"', PAGE)
         self.assertIn('id="themeLight"', PAGE)
         self.assertIn('aria-label="Профиль"', PAGE)
+
+        hero = PAGE.split('<section class="hero', 1)[1].split('id="content"', 1)[0]
+        self.assertNotIn('>Тёмная<', hero)
         self.assertIn('id="openBuy"', PAGE)
         self.assertIn('id="openCards"', PAGE)
         self.assertIn('id="buyAmount"', PAGE)
